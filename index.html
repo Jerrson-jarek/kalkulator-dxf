@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kalkulator cięcia laserowego z pliku DXF – demo</title>
+  <meta name="description" content="Wgraj rysunek DXF, wybierz materiał i grubość blachy: długość cięcia, liczba wpaleń, masa i orientacyjna cena od razu, w przeglądarce.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='3' width='14' height='10' rx='2' fill='%23353b41'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%23f4f2ee'/%3E%3Ccircle cx='12.5' cy='5.5' r='1.3' fill='%23e8590c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+  <main class="app">
+    <section class="viewer" id="viewer" aria-label="Podgląd rysunku">
+      <svg id="view" role="img" aria-label="Podgląd detalu z pliku DXF"></svg>
+
+      <div class="toolbar" id="toolbar" hidden>
+        <span class="file" id="fileName"></span>
+        <span class="toolbar__gap"></span>
+        <button type="button" id="piercesBtn" aria-pressed="true">Wpalenia</button>
+        <button type="button" id="dimsBtn" aria-pressed="true">Wymiary</button>
+        <button type="button" id="fitBtn">Dopasuj</button>
+      </div>
+
+      <ul class="legend" id="legend" hidden>
+        <li><i class="sw sw--outer"></i>Kontur zewnętrzny</li>
+        <li><i class="sw sw--hole"></i>Otwór</li>
+        <li><i class="sw sw--open"></i>Kontur otwarty</li>
+        <li><i class="sw sw--pierce"></i>Wpalenie</li>
+      </ul>
+
+      <div class="empty" id="empty">
+        <div class="drop" id="drop">
+          <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><rect x="6" y="10" width="36" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="35" cy="16" r="2.5" fill="#e8590c"/></svg>
+          <p class="drop__title">Przeciągnij tutaj plik DXF</p>
+          <p class="muted">albo <label class="link">wybierz z dysku<input type="file" id="fileInput2" accept=".dxf,application/dxf,image/vnd.dxf" hidden></label></p>
+          <p class="muted small">Plik jest liczony w przeglądarce i nigdzie nie jest wysyłany.</p>
+        </div>
+      </div>
+      <p class="error error--float" id="error" role="alert" hidden></p>
+      <div class="hint" id="hint" hidden>Kółko myszy / szczypanie = zoom · przeciąganie = przesuwanie · 2× klik = dopasuj</div>
+    </section>
+
+    <aside class="panel">
+      <header class="panel__head">
+        <h1>Kalkulator cięcia laserowego</h1>
+        <p class="muted">Wgraj rysunek DXF, wybierz materiał i grubość blachy. Długość cięcia, liczba wpaleń i cena liczą się od razu.</p>
+      </header>
+
+      <div class="upload">
+        <label class="btn btn--primary">Wgraj plik DXF<input type="file" id="fileInput" accept=".dxf,application/dxf,image/vnd.dxf" hidden></label>
+        <div class="samples" role="group" aria-label="Przykładowe pliki">
+          <span class="muted small">Przykłady:</span>
+          <button type="button" class="chip" data-sample="kolnierz-200.dxf">Kołnierz Ø200</button>
+          <button type="button" class="chip" data-sample="wspornik-w01.dxf">Wspornik</button>
+          <button type="button" class="chip" data-sample="tabliczka-300.dxf">Tabliczka</button>
+        </div>
+      </div>
+
+      <form id="params" class="params" autocomplete="off">
+        <div class="row">
+          <div class="field">
+            <label for="material">Materiał</label>
+            <select id="material"></select>
+          </div>
+          <div class="field field--narrow">
+            <label for="thickness">Grubość</label>
+            <select id="thickness"></select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field field--narrow">
+            <label for="qty">Ilość sztuk</label>
+            <input type="number" id="qty" min="1" max="100000" step="1" value="1" inputmode="numeric">
+          </div>
+          <div class="field">
+            <label for="units">Jednostki rysunku</label>
+            <select id="units">
+              <option value="auto">Automatycznie z pliku</option>
+              <option value="1">milimetry</option>
+              <option value="10">centymetry</option>
+              <option value="25.4">cale</option>
+            </select>
+          </div>
+        </div>
+        <fieldset class="field">
+          <legend>Wpalenie</legend>
+          <div class="seg seg--3" role="radiogroup">
+            <label><input type="radio" name="mode" value="contour" checked><span>Na krawędzi, bez dojazdów</span></label>
+            <label><input type="radio" name="mode" value="holes"><span>Dojazd tylko w otworach</span></label>
+            <label><input type="radio" name="mode" value="lead"><span>Dojazd <output id="leadOut">3</output> mm wszędzie</span></label>
+          </div>
+          <p class="muted small" id="modeNote"></p>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="ownMaterial"> Materiał powierzony (klient dostarcza blachę, liczymy samo cięcie)</label>
+      </form>
+
+      <section class="result" id="result" aria-live="polite" hidden>
+        <div class="price">
+          <div>
+            <div class="price__label">Cena za sztukę (netto)</div>
+            <div class="price__value" id="unitPrice">–</div>
+          </div>
+          <div class="price__total">
+            <div class="price__label">Razem <span id="qtyLabel"></span></div>
+            <div class="price__sum" id="totalNet">–</div>
+            <div class="muted small" id="totalGross"></div>
+          </div>
+        </div>
+        <table class="breakdown" id="breakdown"></table>
+        <dl class="metrics" id="metrics"></dl>
+        <figure class="sheet" id="sheetBox">
+          <svg id="sheetView" role="img" aria-label="Rozkład detali na arkuszu"></svg>
+          <figcaption class="muted small" id="sheetCap"></figcaption>
+        </figure>
+        <ul class="notes" id="notes"></ul>
+        <details class="details" id="layersBox">
+          <summary>Warstwy i elementy pliku</summary>
+          <div id="layers"></div>
+        </details>
+        <div class="actions">
+          <button type="button" class="btn" id="copyBtn">Kopiuj wycenę</button>
+          <button type="button" class="btn btn--primary" id="askBtn">Zapytaj o realizację</button>
+        </div>
+      </section>
+
+      <footer class="panel__foot">
+        <button type="button" class="link" id="adminBtn">Cennik (panel firmy)</button>
+        <span class="muted small">Stawki w demie są przykładowe. Cena orientacyjna, ostateczna po weryfikacji pliku.</span>
+      </footer>
+    </aside>
+  </main>
+
+  <dialog id="admin" class="dialog dialog--wide" aria-labelledby="adminTitle">
+    <form method="dialog" id="adminForm">
+      <header class="dialog__head">
+        <h2 id="adminTitle">Cennik i parametry maszyny</h2>
+        <button value="cancel" class="x" aria-label="Zamknij">×</button>
+      </header>
+      <p class="muted small">Zmiany zapisują się w tej przeglądarce. W wersji docelowej cennik jest edytowany w panelu administracyjnym strony.</p>
+      <div id="adminBody"></div>
+      <p class="error" id="adminError" role="alert" hidden></p>
+      <footer class="dialog__foot">
+        <button type="button" class="btn" id="cfgReset">Przywróć domyślne</button>
+        <button type="button" class="btn" id="cfgExport">Eksport JSON</button>
+        <label class="btn">Import JSON<input type="file" id="cfgImport" accept="application/json,.json" hidden></label>
+        <span class="toolbar__gap"></span>
+        <button type="button" class="btn btn--primary" id="cfgSave">Zapisz</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="inquiry" class="dialog" aria-labelledby="inqTitle">
+    <form id="inqForm">
+      <header class="dialog__head">
+        <h2 id="inqTitle">Zapytanie o realizację</h2>
+        <button type="button" class="x" id="inqClose" aria-label="Zamknij">×</button>
+      </header>
+      <pre class="summary" id="inqSummary"></pre>
+      <div class="field"><label for="inqName">Imię i nazwisko / firma</label><input id="inqName" required autocomplete="name"></div>
+      <div class="field"><label for="inqEmail">E-mail</label><input id="inqEmail" type="email" required autocomplete="email"></div>
+      <div class="field"><label for="inqPhone">Telefon (opcjonalnie)</label><input id="inqPhone" type="tel" autocomplete="tel"></div>
+      <div class="field"><label for="inqMsg">Uwagi (termin, gięcie, malowanie…)</label><textarea id="inqMsg" rows="3"></textarea></div>
+      <p class="ok" id="inqOk" hidden>W demie zapytanie nie jest wysyłane. W wersji docelowej trafia na e-mail firmy razem z plikiem DXF i powyższą wyceną.</p>
+      <footer class="dialog__foot"><span class="toolbar__gap"></span><button class="btn btn--primary">Wyślij zapytanie</button></footer>
+    </form>
+  </dialog>
+
+  <script type="module" src="src/app.js?v=2"></script>
+</body>
+</html>
